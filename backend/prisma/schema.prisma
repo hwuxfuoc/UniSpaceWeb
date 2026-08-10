@@ -1,8 +1,6 @@
 // This is your Prisma schema file,
 // learn more about it in the docs: https://pris.ly/d/prisma-schema
 
-// Get a free hosted Postgres database in seconds: `npx create-db`
-
 generator client {
   provider = "prisma-client"
   output   = "../generated/prisma"
@@ -12,13 +10,1255 @@ datasource db {
   provider = "postgresql"
 }
 
-// === VÍ DỤ MODEL ===
-model User {
-  id        String   @id @default(uuid())
-  email     String   @unique
-  name      String?
-  role      String   @default("STUDENT") // ADMIN, LECTURER, STUDENT
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+// ============================================================
+// MODULE 1 - Nguoi dung & Phan quyen
+// ============================================================
+
+enum RoleName {
+  ADMIN
+  LECTURER
+  STUDENT
 }
 
+enum EnrollmentStatus {
+  STUDYING
+  LEAVE
+  RESERVED
+  GRADUATED
+  EXPELLED
+}
+
+enum ConductClassification {
+  EXCELLENT
+  GOOD
+  AVERAGE
+  BELOW_AVERAGE
+  WEAK
+}
+
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  email        String    @unique
+  passwordHash String
+  fullName     String
+  avatarUrl    String?
+  phone        String?
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  userRoles                      UserRole[]
+  studentProfile                 StudentProfile?
+  lecturerProfile                LecturerProfile?
+  notificationsSent              Notification[]           @relation("NotificationSender")
+  notificationRecipients         NotificationRecipient[]
+  forumPostsAuthored             ForumPost[]              @relation("ForumPostAuthor")
+  forumRepliesAuthored           ForumReply[]             @relation("ForumReplyAuthor")
+  conversationMemberships        ConversationMember[]
+  messagesSent                   Message[]                @relation("MessageSender")
+  materialsUploaded              Material[]               @relation("MaterialUploader")
+  examRetakesReviewed            ExamRetake[]             @relation("ExamRetakeReviewer")
+  graduationApplicationsReviewed GraduationApplication[]  @relation("GraduationReviewer")
+  leaveOfAbsencesApproved        LeaveOfAbsence[]         @relation("LeaveApprover")
+  serviceRequestsProcessed       ServiceRequest[]         @relation("ServiceProcessor")
+
+  @@map("users")
+}
+
+model Role {
+  id          Int      @id @default(autoincrement())
+  name        RoleName @unique
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  userRoles UserRole[]
+
+  @@map("roles")
+}
+
+model UserRole {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  roleId    Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, roleId])
+  @@map("user_roles")
+}
+
+model StudentProfile {
+  id                         String                 @id @default(uuid()) @db.Uuid
+  userId                     String                 @unique @db.Uuid
+  studentCode                String                 @unique
+  studentClassId             String                 @db.Uuid
+  curriculumId               String                 @db.Uuid
+  entryYear                  Int
+  enrollmentStatus           EnrollmentStatus       @default(STUDYING)
+  conductScoreClassification ConductClassification?
+  createdAt                  DateTime               @default(now())
+  updatedAt                  DateTime               @updatedAt
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  studentClass StudentClass @relation(fields: [studentClassId], references: [id])
+  curriculum   Curriculum   @relation(fields: [curriculumId], references: [id])
+
+  enrollments            Enrollment[]
+  conductScores          ConductScore[]
+  gpaRecords             GPARecord[]
+  certifications         Certification[]
+  submissions            Submission[]
+  surveyResponses        SurveyResponse[]
+  serviceRequests        ServiceRequest[]
+  tuitionFees            TuitionFee[]
+  studentScholarships    StudentScholarship[]
+  insuranceInfo          InsuranceInfo?
+  parkingRegistrations   ParkingRegistration[]
+  leaveOfAbsences        LeaveOfAbsence[]
+  researchMemberships    ResearchMember[]
+  theses                 Thesis[]
+  graduationApplications GraduationApplication[]
+  scheduleEvents         ScheduleEvent[]
+  notes                  Note[]
+  tasks                  Task[]
+  examRetakes            ExamRetake[]
+  gradeReviews           GradeReview[]
+
+  @@map("student_profiles")
+}
+
+model LecturerProfile {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @unique @db.Uuid
+  lecturerCode   String   @unique
+  facultyId      String   @db.Uuid
+  academicTitle  String?
+  specialization String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  faculty Faculty @relation(fields: [facultyId], references: [id])
+
+  studentClasses   StudentClass[]    @relation("ClassAdvisor")
+  classes          Class[]
+  examProctors     ExamProctor[]
+  researchProjects ResearchProject[] @relation("ResearchAdvisor")
+  thesesAdvised    Thesis[]          @relation("ThesisAdvisor")
+  thesesCoAdvised  Thesis[]          @relation("ThesisCoAdvisor")
+
+  @@map("lecturer_profiles")
+}
+
+// ============================================================
+// MODULE 2 - Quan ly Dao tao
+// ============================================================
+
+enum CourseCategory {
+  REQUIRED
+  ELECTIVE
+  GENERAL
+  SPECIALIZATION
+}
+
+enum ClassType {
+  THEORY
+  LAB
+  MIXED
+}
+
+enum ClassStatus {
+  OPEN
+  CLOSED
+  CANCELLED
+}
+
+enum EnrollmentStatusClass {
+  ENROLLED
+  WITHDRAWN
+  COMPLETED
+}
+
+model Faculty {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  majors           Major[]
+  lecturerProfiles LecturerProfile[]
+
+  @@map("faculties")
+}
+
+model Major {
+  id        String   @id @default(uuid()) @db.Uuid
+  facultyId String   @db.Uuid
+  code      String   @unique
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  faculty        Faculty        @relation(fields: [facultyId], references: [id])
+  curricula      Curriculum[]
+  studentClasses StudentClass[]
+
+  @@map("majors")
+}
+
+model AcademicYear {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @unique
+  startDate DateTime @db.Date
+  endDate   DateTime @db.Date
+  isActive  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  semesters      Semester[]
+  studentClasses StudentClass[]
+
+  @@map("academic_years")
+}
+
+model Semester {
+  id             String   @id @default(uuid()) @db.Uuid
+  academicYearId String   @db.Uuid
+  name           String
+  semesterNumber Int
+  startDate      DateTime @db.Date
+  endDate        DateTime @db.Date
+  isActive       Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  academicYear AcademicYear @relation(fields: [academicYearId], references: [id])
+
+  classes                Class[]
+  conductScores          ConductScore[]
+  gpaRecords             GPARecord[]
+  teachingSurveys        TeachingSurvey[]
+  tuitionFees            TuitionFee[]
+  scholarships           Scholarship[]
+  studentScholarships    StudentScholarship[]
+  researchProjects       ResearchProject[]
+  theses                 Thesis[]
+  graduationApplications GraduationApplication[]
+  examSchedules          ExamSchedule[]
+
+  @@map("semesters")
+}
+
+model StudentClass {
+  id             String   @id @default(uuid()) @db.Uuid
+  code           String   @unique
+  majorId        String   @db.Uuid
+  academicYearId String   @db.Uuid
+  advisorId      String   @db.Uuid
+  name           String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  major        Major           @relation(fields: [majorId], references: [id])
+  academicYear AcademicYear    @relation(fields: [academicYearId], references: [id])
+  advisor      LecturerProfile @relation("ClassAdvisor", fields: [advisorId], references: [id])
+
+  students StudentProfile[]
+
+  @@map("student_classes")
+}
+
+model Curriculum {
+  id           String   @id @default(uuid()) @db.Uuid
+  majorId      String   @db.Uuid
+  version      String
+  totalCredits Int
+  description  String?
+  isActive     Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  major Major @relation(fields: [majorId], references: [id])
+
+  curriculumCourses CurriculumCourse[]
+  studentProfiles   StudentProfile[]
+
+  @@map("curricula")
+}
+
+model CurriculumCourse {
+  id                   String         @id @default(uuid()) @db.Uuid
+  curriculumId         String         @db.Uuid
+  courseId             String         @db.Uuid
+  courseCategory       CourseCategory
+  suggestedSemester    Int?
+  prerequisiteCourseId String?        @db.Uuid
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+
+  curriculum         Curriculum @relation(fields: [curriculumId], references: [id])
+  course             Course     @relation(fields: [courseId], references: [id])
+  prerequisiteCourse Course?    @relation("CoursePrerequisite", fields: [prerequisiteCourseId], references: [id])
+
+  @@map("curriculum_courses")
+}
+
+model Course {
+  id            String   @id @default(uuid()) @db.Uuid
+  code          String   @unique
+  name          String
+  credits       Int
+  theoryCredits Int?
+  labCredits    Int?
+  description   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  curriculumCourses CurriculumCourse[]
+  prerequisiteFor   CurriculumCourse[] @relation("CoursePrerequisite")
+  classes           Class[]
+
+  @@map("courses")
+}
+
+model Class {
+  id          String      @id @default(uuid()) @db.Uuid
+  courseId    String      @db.Uuid
+  semesterId  String      @db.Uuid
+  lecturerId  String      @db.Uuid
+  classCode   String      @unique
+  maxStudents Int
+  classType   ClassType
+  status      ClassStatus @default(OPEN)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  course   Course          @relation(fields: [courseId], references: [id])
+  semester Semester        @relation(fields: [semesterId], references: [id])
+  lecturer LecturerProfile @relation(fields: [lecturerId], references: [id])
+
+  schedules       ClassSchedule[]
+  enrollments     Enrollment[]
+  materials       Material[]
+  assignments     Assignment[]
+  teachingSurveys TeachingSurvey[]
+  examSchedules   ExamSchedule[]
+  forumPosts      ForumPost[]
+  relatedNotes    Note[]           @relation("NoteClass")
+  relatedTasks    Task[]           @relation("TaskClass")
+
+  @@map("classes")
+}
+
+model ClassSchedule {
+  id          String   @id @default(uuid()) @db.Uuid
+  classId     String   @db.Uuid
+  dayOfWeek   Int
+  startPeriod Int
+  endPeriod   Int
+  room        String
+  startDate   DateTime @db.Date
+  endDate     DateTime @db.Date
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  class Class @relation(fields: [classId], references: [id])
+
+  @@map("class_schedules")
+}
+
+model Enrollment {
+  id          String                @id @default(uuid()) @db.Uuid
+  studentId   String                @db.Uuid
+  classId     String                @db.Uuid
+  enrolledAt  DateTime              @default(now())
+  status      EnrollmentStatusClass @default(ENROLLED)
+  finalGrade  Float?
+  letterGrade String?
+  isPassed    Boolean?
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+
+  student StudentProfile @relation(fields: [studentId], references: [id])
+  class   Class          @relation(fields: [classId], references: [id])
+
+  grades       Grade[]
+  examRetakes  ExamRetake[]
+  gradeReviews GradeReview[]
+
+  @@unique([studentId, classId])
+  @@map("enrollments")
+}
+
+// ============================================================
+// MODULE 3 - Diem so & Hoc luc
+// ============================================================
+
+enum GradeType {
+  ATTENDANCE
+  MIDTERM
+  FINAL
+  PROJECT
+  PRACTICE
+}
+
+enum CertType {
+  FOREIGN_LANGUAGE
+  IT
+  NATIONAL_DEFENSE
+  OTHER
+}
+
+model Grade {
+  id           String    @id @default(uuid()) @db.Uuid
+  enrollmentId String    @db.Uuid
+  gradeType    GradeType
+  score        Float
+  weight       Float
+  note         String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  enrollment Enrollment @relation(fields: [enrollmentId], references: [id])
+
+  @@map("grades")
+}
+
+model ConductScore {
+  id             String                @id @default(uuid()) @db.Uuid
+  studentId      String                @db.Uuid
+  semesterId     String                @db.Uuid
+  score          Float
+  classification ConductClassification
+  note           String?
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  student  StudentProfile @relation(fields: [studentId], references: [id])
+  semester Semester       @relation(fields: [semesterId], references: [id])
+
+  @@unique([studentId, semesterId])
+  @@map("conduct_scores")
+}
+
+model GPARecord {
+  id                 String   @id @default(uuid()) @db.Uuid
+  studentId          String   @db.Uuid
+  semesterId         String   @db.Uuid
+  semesterGpa        Float
+  cumulativeGpa      Float
+  creditsRegistered  Int
+  creditsEarned      Int
+  totalCreditsEarned Int
+  classification     String
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  student  StudentProfile @relation(fields: [studentId], references: [id])
+  semester Semester       @relation(fields: [semesterId], references: [id])
+
+  @@unique([studentId, semesterId])
+  @@map("gpa_records")
+}
+
+model Certification {
+  id         String    @id @default(uuid()) @db.Uuid
+  studentId  String    @db.Uuid
+  certType   CertType
+  name       String
+  issuedBy   String?
+  issuedDate DateTime? @db.Date
+  expiryDate DateTime? @db.Date
+  score      String?
+  fileUrl    String?
+  isVerified Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  student StudentProfile @relation(fields: [studentId], references: [id])
+
+  @@map("certifications")
+}
+
+// ============================================================
+// MODULE 4 - Thi cu
+// ============================================================
+
+enum ExamType {
+  MIDTERM
+  FINAL
+  RETAKE
+}
+
+enum ProctorRole {
+  SUPERVISOR_1
+  SUPERVISOR_2
+}
+
+enum ExamRetakeRequestType {
+  RETAKE
+  DEFER
+}
+
+enum RequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum GradeReviewStatus {
+  PENDING
+  REVIEWING
+  RESOLVED
+}
+
+model ExamSchedule {
+  id         String   @id @default(uuid()) @db.Uuid
+  classId    String   @db.Uuid
+  semesterId String   @db.Uuid
+  examType   ExamType
+  examDate   DateTime @db.Date
+  startTime  DateTime @db.Time
+  endTime    DateTime @db.Time
+  room       String
+  note       String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  class    Class    @relation(fields: [classId], references: [id])
+  semester Semester @relation(fields: [semesterId], references: [id])
+
+  proctors ExamProctor[]
+
+  @@map("exam_schedules")
+}
+
+model ExamProctor {
+  id             String      @id @default(uuid()) @db.Uuid
+  examScheduleId String      @db.Uuid
+  lecturerId     String      @db.Uuid
+  role           ProctorRole
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  examSchedule ExamSchedule    @relation(fields: [examScheduleId], references: [id])
+  lecturer     LecturerProfile @relation(fields: [lecturerId], references: [id])
+
+  @@map("exam_proctors")
+}
+
+model ExamRetake {
+  id           String                @id @default(uuid()) @db.Uuid
+  studentId    String                @db.Uuid
+  enrollmentId String                @db.Uuid
+  requestType  ExamRetakeRequestType
+  reason       String
+  status       RequestStatus         @default(PENDING)
+  reviewedBy   String?               @db.Uuid
+  reviewNote   String?
+  reviewedAt   DateTime?
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+
+  student    StudentProfile @relation(fields: [studentId], references: [id])
+  enrollment Enrollment     @relation(fields: [enrollmentId], references: [id])
+  reviewer   User?          @relation("ExamRetakeReviewer", fields: [reviewedBy], references: [id])
+
+  @@map("exam_retakes")
+}
+
+model GradeReview {
+  id            String            @id @default(uuid()) @db.Uuid
+  studentId     String            @db.Uuid
+  enrollmentId  String            @db.Uuid
+  gradeType     GradeType
+  reason        String
+  status        GradeReviewStatus @default(PENDING)
+  originalScore Float
+  reviewedScore Float?
+  result        String?
+  resolvedAt    DateTime?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  student    StudentProfile @relation(fields: [studentId], references: [id])
+  enrollment Enrollment     @relation(fields: [enrollmentId], references: [id])
+
+  @@map("grade_reviews")
+}
+
+// ============================================================
+// MODULE 5 - Giang day & Hoc tap
+// ============================================================
+
+enum QuestionType {
+  RATING
+  TEXT
+  CHOICE
+}
+
+model Material {
+  id          String    @id @default(uuid()) @db.Uuid
+  classId     String    @db.Uuid
+  uploadedBy  String    @db.Uuid
+  title       String
+  description String?
+  fileUrl     String
+  fileType    String?
+  fileSize    Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  class    Class @relation(fields: [classId], references: [id])
+  uploader User  @relation("MaterialUploader", fields: [uploadedBy], references: [id])
+
+  @@map("materials")
+}
+
+model Assignment {
+  id              String    @id @default(uuid()) @db.Uuid
+  classId         String    @db.Uuid
+  title           String
+  description     String?
+  dueDate         DateTime
+  maxScore        Float
+  attachmentUrl   String?
+  allowLateSubmit Boolean   @default(false)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+
+  class Class @relation(fields: [classId], references: [id])
+
+  submissions  Submission[]
+  relatedTasks Task[]       @relation("TaskAssignment")
+
+  @@map("assignments")
+}
+
+model Submission {
+  id           String    @id @default(uuid()) @db.Uuid
+  assignmentId String    @db.Uuid
+  studentId    String    @db.Uuid
+  fileUrl      String?
+  note         String?
+  submittedAt  DateTime  @default(now())
+  isLate       Boolean   @default(false)
+  score        Float?
+  feedback     String?
+  gradedAt     DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  assignment Assignment     @relation(fields: [assignmentId], references: [id])
+  student    StudentProfile @relation(fields: [studentId], references: [id])
+
+  @@unique([assignmentId, studentId])
+  @@map("submissions")
+}
+
+model TeachingSurvey {
+  id         String   @id @default(uuid()) @db.Uuid
+  classId    String   @db.Uuid
+  semesterId String   @db.Uuid
+  title      String
+  startDate  DateTime
+  endDate    DateTime
+  isActive   Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  class    Class    @relation(fields: [classId], references: [id])
+  semester Semester @relation(fields: [semesterId], references: [id])
+
+  questions SurveyQuestion[]
+  responses SurveyResponse[]
+
+  @@map("teaching_surveys")
+}
+
+model SurveyQuestion {
+  id           String       @id @default(uuid()) @db.Uuid
+  surveyId     String       @db.Uuid
+  questionText String
+  questionType QuestionType
+  orderIndex   Int
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  survey TeachingSurvey @relation(fields: [surveyId], references: [id])
+
+  @@map("survey_questions")
+}
+
+model SurveyResponse {
+  id          String   @id @default(uuid()) @db.Uuid
+  surveyId    String   @db.Uuid
+  studentId   String   @db.Uuid
+  submittedAt DateTime @default(now())
+  answers     Json
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  survey  TeachingSurvey @relation(fields: [surveyId], references: [id])
+  student StudentProfile @relation(fields: [studentId], references: [id])
+
+  @@unique([surveyId, studentId])
+  @@map("survey_responses")
+}
+
+// ============================================================
+// MODULE 6 - Giao tiep & Dien dan
+// ============================================================
+
+enum NotificationType {
+  SYSTEM
+  CLASS
+  PERSONAL
+  FINANCIAL
+}
+
+enum NotificationTargetType {
+  ALL
+  CLASS
+  STUDENT_CLASS
+  USER
+}
+
+enum ConversationType {
+  ONE_ON_ONE
+  GROUP
+}
+
+enum ConversationMemberRole {
+  OWNER
+  MEMBER
+}
+
+enum MessageType {
+  TEXT
+  FILE
+  IMAGE
+}
+
+model Notification {
+  id               String                 @id @default(uuid()) @db.Uuid
+  senderId         String?                @db.Uuid
+  title            String
+  content          String
+  notificationType NotificationType
+  targetType       NotificationTargetType
+  targetId         String?                @db.Uuid
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  sender     User?                   @relation("NotificationSender", fields: [senderId], references: [id])
+  recipients NotificationRecipient[]
+
+  @@map("notifications")
+}
+
+model NotificationRecipient {
+  id             String    @id @default(uuid()) @db.Uuid
+  notificationId String    @db.Uuid
+  userId         String    @db.Uuid
+  isRead         Boolean   @default(false)
+  readAt         DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  notification Notification @relation(fields: [notificationId], references: [id])
+  user         User         @relation(fields: [userId], references: [id])
+
+  @@unique([notificationId, userId])
+  @@map("notification_recipients")
+}
+
+model ForumPost {
+  id        String    @id @default(uuid()) @db.Uuid
+  classId   String    @db.Uuid
+  authorId  String    @db.Uuid
+  title     String
+  content   String
+  isPinned  Boolean   @default(false)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  class  Class @relation(fields: [classId], references: [id])
+  author User  @relation("ForumPostAuthor", fields: [authorId], references: [id])
+
+  replies ForumReply[]
+
+  @@map("forum_posts")
+}
+
+model ForumReply {
+  id            String    @id @default(uuid()) @db.Uuid
+  postId        String    @db.Uuid
+  authorId      String    @db.Uuid
+  content       String
+  parentReplyId String?   @db.Uuid
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
+
+  post        ForumPost    @relation(fields: [postId], references: [id])
+  author      User         @relation("ForumReplyAuthor", fields: [authorId], references: [id])
+  parentReply ForumReply?  @relation("NestedReplies", fields: [parentReplyId], references: [id])
+
+  childReplies ForumReply[] @relation("NestedReplies")
+
+  @@map("forum_replies")
+}
+
+model Conversation {
+  id        String           @id @default(uuid()) @db.Uuid
+  type      ConversationType
+  name      String?
+  avatarUrl String?
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  members  ConversationMember[]
+  messages Message[]
+
+  @@map("conversations")
+}
+
+model ConversationMember {
+  id             String                 @id @default(uuid()) @db.Uuid
+  conversationId String                 @db.Uuid
+  userId         String                 @db.Uuid
+  role           ConversationMemberRole @default(MEMBER)
+  joinedAt       DateTime               @default(now())
+  lastReadAt     DateTime?
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+
+  conversation Conversation @relation(fields: [conversationId], references: [id])
+  user         User         @relation(fields: [userId], references: [id])
+
+  @@unique([conversationId, userId])
+  @@map("conversation_members")
+}
+
+model Message {
+  id             String      @id @default(uuid()) @db.Uuid
+  conversationId String      @db.Uuid
+  senderId       String      @db.Uuid
+  content        String
+  messageType    MessageType @default(TEXT)
+  attachmentUrl  String?
+  sentAt         DateTime    @default(now())
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  deletedAt      DateTime?
+
+  conversation Conversation @relation(fields: [conversationId], references: [id])
+  sender       User         @relation("MessageSender", fields: [senderId], references: [id])
+
+  @@map("messages")
+}
+
+// ============================================================
+// MODULE 7 - Giay to & Dich vu hanh chinh
+// ============================================================
+
+enum ServiceType {
+  CONFIRMATION_LETTER
+  TRANSCRIPT
+  STUDENT_ID_REISSUE
+  CERTIFICATE_COPY
+  GRADE_SHEET
+}
+
+enum ServiceRequestStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  REJECTED
+}
+
+model ServiceRequest {
+  id            String               @id @default(uuid()) @db.Uuid
+  studentId     String               @db.Uuid
+  serviceType   ServiceType
+  quantity      Int                  @default(1)
+  purpose       String?
+  status        ServiceRequestStatus @default(PENDING)
+  note          String?
+  processedBy   String?              @db.Uuid
+  processedAt   DateTime?
+  resultFileUrl String?
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+
+  student   StudentProfile @relation(fields: [studentId], references: [id])
+  processor User?          @relation("ServiceProcessor", fields: [processedBy], references: [id])
+
+  @@map("service_requests")
+}
+
+// ============================================================
+// MODULE 8 - Tai chinh
+// ============================================================
+
+enum TuitionStatus {
+  UNPAID
+  PARTIALLY_PAID
+  PAID
+  OVERDUE
+  EXTENDED
+}
+
+enum ScholarshipStatus {
+  APPLIED
+  APPROVED
+  REJECTED
+  RECEIVED
+}
+
+model TuitionFee {
+  id            String        @id @default(uuid()) @db.Uuid
+  studentId     String        @db.Uuid
+  semesterId    String        @db.Uuid
+  totalAmount   Decimal       @db.Decimal(15, 2)
+  paidAmount    Decimal       @default(0) @db.Decimal(15, 2)
+  dueDate       DateTime      @db.Date
+  status        TuitionStatus @default(UNPAID)
+  extensionDate DateTime?     @db.Date
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  student  StudentProfile @relation(fields: [studentId], references: [id])
+  semester Semester       @relation(fields: [semesterId], references: [id])
+
+  @@unique([studentId, semesterId])
+  @@map("tuition_fees")
+}
+
+model Scholarship {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  description String?
+  provider    String
+  amount      Decimal  @db.Decimal(15, 2)
+  conditions  String?
+  semesterId  String?  @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  semester Semester? @relation(fields: [semesterId], references: [id])
+
+  studentScholarships StudentScholarship[]
+
+  @@map("scholarships")
+}
+
+model StudentScholarship {
+  id            String            @id @default(uuid()) @db.Uuid
+  studentId     String            @db.Uuid
+  scholarshipId String            @db.Uuid
+  semesterId    String            @db.Uuid
+  amount        Decimal           @db.Decimal(15, 2)
+  status        ScholarshipStatus @default(APPLIED)
+  approvedAt    DateTime?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  student     StudentProfile @relation(fields: [studentId], references: [id])
+  scholarship Scholarship    @relation(fields: [scholarshipId], references: [id])
+  semester    Semester       @relation(fields: [semesterId], references: [id])
+
+  @@map("student_scholarships")
+}
+
+// ============================================================
+// MODULE 9 - Cuoc song sinh vien
+// ============================================================
+
+enum VehicleType {
+  MOTORBIKE
+  BICYCLE
+  ELECTRIC_BIKE
+}
+
+enum ParkingStatus {
+  PENDING
+  APPROVED
+  EXPIRED
+  CANCELLED
+}
+
+enum LeaveType {
+  LEAVE
+  RESERVE
+  DROPOUT
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  COMPLETED
+}
+
+model InsuranceInfo {
+  id                 String   @id @default(uuid()) @db.Uuid
+  studentId          String   @unique @db.Uuid
+  insuranceNumber    String
+  provider           String?
+  hospitalRegistered String?
+  startDate          DateTime @db.Date
+  endDate            DateTime @db.Date
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  student StudentProfile @relation(fields: [studentId], references: [id])
+
+  @@map("insurance_infos")
+}
+
+model ParkingRegistration {
+  id           String        @id @default(uuid()) @db.Uuid
+  studentId    String        @db.Uuid
+  vehicleType  VehicleType
+  licensePlate String?
+  vehicleBrand String?
+  vehicleColor String?
+  startDate    DateTime      @db.Date
+  endDate      DateTime      @db.Date
+  status       ParkingStatus @default(PENDING)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  student StudentProfile @relation(fields: [studentId], references: [id])
+
+  @@map("parking_registrations")
+}
+
+model LeaveOfAbsence {
+  id          String      @id @default(uuid()) @db.Uuid
+  studentId   String      @db.Uuid
+  leaveType   LeaveType
+  reason      String
+  startDate   DateTime    @db.Date
+  endDate     DateTime?   @db.Date
+  status      LeaveStatus @default(PENDING)
+  approvedBy  String?     @db.Uuid
+  approvedAt  DateTime?
+  documentUrl String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  student  StudentProfile @relation(fields: [studentId], references: [id])
+  approver User?          @relation("LeaveApprover", fields: [approvedBy], references: [id])
+
+  @@map("leave_of_absences")
+}
+
+// ============================================================
+// MODULE 10 - Nghien cuu khoa hoc
+// ============================================================
+
+enum ResearchStatus {
+  PROPOSAL
+  IN_PROGRESS
+  SUBMITTED
+  EVALUATED
+  CANCELLED
+}
+
+enum ResearchMemberRole {
+  LEADER
+  MEMBER
+}
+
+model ResearchProject {
+  id            String         @id @default(uuid()) @db.Uuid
+  title         String
+  description   String?
+  advisorId     String         @db.Uuid
+  semesterId    String         @db.Uuid
+  startDate     DateTime       @db.Date
+  endDate       DateTime       @db.Date
+  status        ResearchStatus @default(PROPOSAL)
+  score         Float?
+  resultFileUrl String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  advisor  LecturerProfile @relation("ResearchAdvisor", fields: [advisorId], references: [id])
+  semester Semester        @relation(fields: [semesterId], references: [id])
+
+  members ResearchMember[]
+
+  @@map("research_projects")
+}
+
+model ResearchMember {
+  id        String             @id @default(uuid()) @db.Uuid
+  projectId String             @db.Uuid
+  studentId String             @db.Uuid
+  role      ResearchMemberRole @default(MEMBER)
+  joinedAt  DateTime           @default(now())
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  project ResearchProject @relation(fields: [projectId], references: [id])
+  student StudentProfile  @relation(fields: [studentId], references: [id])
+
+  @@unique([projectId, studentId])
+  @@map("research_members")
+}
+
+// ============================================================
+// MODULE 11 - Tot nghiep
+// ============================================================
+
+enum ThesisStatus {
+  PROPOSAL
+  IN_PROGRESS
+  SUBMITTED
+  GRADED
+}
+
+enum GraduationStatus {
+  PENDING
+  ELIGIBLE
+  NOT_ELIGIBLE
+  APPROVED
+  REJECTED
+}
+
+model Thesis {
+  id          String       @id @default(uuid()) @db.Uuid
+  studentId   String       @db.Uuid
+  advisorId   String       @db.Uuid
+  coAdvisorId String?      @db.Uuid
+  semesterId  String       @db.Uuid
+  title       String
+  description String?
+  status      ThesisStatus @default(PROPOSAL)
+  score       Float?
+  submittedAt DateTime?
+  fileUrl     String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  student   StudentProfile   @relation(fields: [studentId], references: [id])
+  advisor   LecturerProfile  @relation("ThesisAdvisor", fields: [advisorId], references: [id])
+  coAdvisor LecturerProfile? @relation("ThesisCoAdvisor", fields: [coAdvisorId], references: [id])
+  semester  Semester         @relation(fields: [semesterId], references: [id])
+
+  @@map("theses")
+}
+
+model GraduationApplication {
+  id                 String           @id @default(uuid()) @db.Uuid
+  studentId          String           @db.Uuid
+  semesterId         String           @db.Uuid
+  totalCreditsEarned Int
+  cumulativeGpa      Float
+  status             GraduationStatus @default(PENDING)
+  note               String?
+  reviewedBy         String?          @db.Uuid
+  reviewedAt         DateTime?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  student  StudentProfile @relation(fields: [studentId], references: [id])
+  semester Semester       @relation(fields: [semesterId], references: [id])
+  reviewer User?          @relation("GraduationReviewer", fields: [reviewedBy], references: [id])
+
+  @@map("graduation_applications")
+}
+
+// ============================================================
+// MODULE 12 - Student Workspace
+// ============================================================
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+  CANCELLED
+}
+
+model ScheduleEvent {
+  id          String    @id @default(uuid()) @db.Uuid
+  studentId   String    @db.Uuid
+  title       String
+  description String?
+  startTime   DateTime
+  endTime     DateTime
+  location    String?
+  color       String?
+  isAllDay    Boolean   @default(false)
+  recurrence  String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  student StudentProfile @relation(fields: [studentId], references: [id])
+
+  @@map("schedule_events")
+}
+
+model Note {
+  id             String    @id @default(uuid()) @db.Uuid
+  studentId      String    @db.Uuid
+  title          String
+  content        String
+  tags           String[]
+  isPinned       Boolean   @default(false)
+  color          String?
+  relatedClassId String?   @db.Uuid
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
+
+  student      StudentProfile @relation(fields: [studentId], references: [id])
+  relatedClass Class?         @relation("NoteClass", fields: [relatedClassId], references: [id])
+
+  @@map("notes")
+}
+
+model Task {
+  id                  String       @id @default(uuid()) @db.Uuid
+  studentId           String       @db.Uuid
+  title               String
+  description         String?
+  dueDate             DateTime?
+  priority            TaskPriority @default(MEDIUM)
+  status              TaskStatus   @default(TODO)
+  relatedClassId      String?      @db.Uuid
+  relatedAssignmentId String?      @db.Uuid
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+  deletedAt           DateTime?
+
+  student           StudentProfile @relation(fields: [studentId], references: [id])
+  relatedClass      Class?         @relation("TaskClass", fields: [relatedClassId], references: [id])
+  relatedAssignment Assignment?    @relation("TaskAssignment", fields: [relatedAssignmentId], references: [id])
+
+  @@map("tasks")
+}
